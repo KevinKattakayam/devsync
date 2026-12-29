@@ -40,7 +40,8 @@ async function main() {
   try {
     let target = resolve(root, '.worktrees/frontend-fixture');
     try {
-      await rename(target, `/tmp/devsync-fixture-${randomUUID()}`);
+      // Codespaces can mount the workspace and /tmp on different filesystems.
+      await rename(target, `${target}-previous-${randomUUID()}`);
     } catch (error) {
       if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error;
     }
