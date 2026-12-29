@@ -5,6 +5,7 @@ import { lstatSync, readFileSync } from 'node:fs';
 import { link, mkdtemp, open, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { recoveryDiagnostics } from './recovery-diagnostics.mjs';
 
 const outcomes = ['expected', 'unexpected', 'flaky', 'skipped'];
 const attemptStatuses = ['passed', 'failed', 'timedOut', 'skipped', 'interrupted'];
@@ -206,9 +207,10 @@ async function readReport(file) {
   }
 }
 
-export async function runPublicBrowser({ command, args, cwd, env, output }) {
+export async function runPublicBrowser({ command, args, cwd, env, output, recovery = false }) {
   const raw = await mkdtemp(join(env.RUNNER_TEMP ?? tmpdir(), 'devsync-browser-private-'));
   const reportFile = join(raw, 'report.json');
+  const recoveryDirectory = join(raw, 'recovery');
   const log = await open(join(raw, 'browser.log'), 'wx', 0o600);
   let exitCode;
   try {
@@ -220,7 +222,7 @@ export async function runPublicBrowser({ command, args, cwd, env, output }) {
           E2E_PUBLIC_BROWSER_REPORT: '1',
           PLAYWRIGHT_JSON_OUTPUT_FILE: reportFile,
           E2E_PLAYWRIGHT_OUTPUT_DIR: join(raw, 'playwright'),
-          E2E_RECOVERY_OUTPUT_DIR: join(raw, 'recovery'),
+          E2E_RECOVERY_OUTPUT_DIR: recoveryDirectory,
         },
         stdio: ['ignore', log.fd, log.fd],
       });
@@ -230,13 +232,28 @@ export async function runPublicBrowser({ command, args, cwd, env, output }) {
   } finally {
     await log.close();
   }
-  const summary = summarize(await readReport(reportFile), exitCode, cwd);
-  const pending = output + '.pending';
-  await writeFile(pending, JSON.stringify(summary, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+  if (recovery && exitCode !== 0) {
+    try {
+      console.log(
+        'Recovery failure diagnostics:',
+        JSON.stringify(await recoveryDiagnostics(recoveryDirectory)),
+      );
+    } catch {
+      console.log('Recovery failure diagnostics unavailable.');
+    }
+  }
   try {
-    await link(pending, output);
-  } finally {
-    await unlink(pending);
+    const summary = summarize(await readReport(reportFile), exitCode, cwd);
+    const pending = output + '.pending';
+    await writeFile(pending, JSON.stringify(summary, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+    try {
+      await link(pending, output);
+    } finally {
+      await unlink(pending);
+    }
+  } catch (error) {
+    if (!recovery || exitCode === 0) throw error;
+    console.error('Public browser summary could not be generated.');
   }
   return exitCode;
 }

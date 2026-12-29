@@ -61,56 +61,62 @@ it('redacts automation dead-letter metadata after bounded retries in real Redis'
   }
 });
 
-it('connects the automation producer and worker using a Redis ACL username', async () => {
-  const container = await new GenericContainer('redis:7-alpine')
-    .withExposedPorts(6379)
-    .withWaitStrategy(Wait.forLogMessage('Ready to accept connections'))
-    .start();
-  const host = container.getHost(),
-    port = container.getMappedPort(6379);
-  const admin = new Redis({ host, port, maxRetriesPerRequest: 1 });
-  const password = randomBytes(16).toString('hex');
-  const previous = process.env.REDIS_URL;
-  let worker: Worker | undefined;
-  try {
-    await admin.call('ACL', 'SETUSER', 'automation_fixture', 'on', `>${password}`, '~*', '+@all');
-    await admin.call('ACL', 'SETUSER', 'default', 'off');
-    process.env.REDIS_URL = `redis://automation_fixture:${password}@${host}:${port}`;
-    jest.resetModules();
-    const queues = await import('../lib/queue');
-    const clients = await import('../lib/redis');
-    const service = await import('../services/automation-worker');
-    const errors = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+it.each(['AUTOMATION', 'EMBEDDING'] as const)(
+  'connects the %s producer and worker with a named Redis ACL user',
+  async (queueName) => {
+    const container = await new GenericContainer('redis:7-alpine')
+      .withExposedPorts(6379)
+      .withWaitStrategy(Wait.forLogMessage('Ready to accept connections'))
+      .start();
+    const host = container.getHost(),
+      port = container.getMappedPort(6379);
+    const admin = new Redis({ host, port, maxRetriesPerRequest: 1 });
+    const password = randomBytes(16).toString('hex');
+    const previous = process.env.REDIS_URL;
+    let worker: Worker | undefined;
     try {
-      const source = queues.getQueue(queues.QueueNames.AUTOMATION);
-      await service.automationQueueDeadline(source.waitUntilReady(), 5000);
-      let processed = 0;
-      worker = queues.createWorker(
-        queues.QueueNames.AUTOMATION,
-        async () => {
-          processed++;
-        },
-        1,
-      );
-      await source.add('execute', { id: 'acl-fixture' }, { jobId: 'acl-fixture' });
-      const deadline = Date.now() + 10000;
-      while (processed === 0 && Date.now() < deadline)
-        await new Promise((resolve) => setTimeout(resolve, 30));
-      expect(processed).toBe(1);
-      expect(JSON.stringify(errors.mock.calls)).not.toContain(password);
+      await admin.call('ACL', 'SETUSER', 'automation_fixture', 'on', `>${password}`, '~*', '+@all');
+      await admin.call('ACL', 'SETUSER', 'default', 'off');
+      process.env.REDIS_URL = `redis://automation_fixture:${password}@${host}:${port}`;
+      jest.resetModules();
+      const queues = await import('../lib/queue');
+      const clients = await import('../lib/redis');
+      const service = await import('../services/automation-worker');
+      const errors = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+      try {
+        const source = queues.getQueue(queues.QueueNames[queueName]);
+        await service.automationQueueDeadline(source.waitUntilReady(), 5000);
+        let processed = 0;
+        worker = queues.createWorker(
+          queues.QueueNames[queueName],
+          async () => {
+            processed++;
+          },
+          1,
+        );
+        await service.automationQueueDeadline(
+          source.add('execute', { id: 'acl-fixture' }, { jobId: 'acl-fixture' }),
+          5000,
+        );
+        const deadline = Date.now() + 10000;
+        while (processed === 0 && Date.now() < deadline)
+          await new Promise((resolve) => setTimeout(resolve, 30));
+        expect(processed).toBe(1);
+        expect(JSON.stringify(errors.mock.calls)).not.toContain(password);
+      } finally {
+        await worker?.close();
+        await queues.closeQueues();
+        await clients.disconnectRedis();
+        errors.mockRestore();
+      }
     } finally {
-      await worker?.close();
-      await queues.closeQueues();
-      await clients.disconnectRedis();
-      errors.mockRestore();
+      admin.disconnect();
+      if (previous === undefined) delete process.env.REDIS_URL;
+      else process.env.REDIS_URL = previous;
+      await container.stop();
     }
-  } finally {
-    admin.disconnect();
-    if (previous === undefined) delete process.env.REDIS_URL;
-    else process.env.REDIS_URL = previous;
-    await container.stop();
-  }
-});
+  },
+);
 
 it('returns from an automation enqueue during a real Redis outage', async () => {
   const redis = await new GenericContainer('redis:7-alpine')

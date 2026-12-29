@@ -1,3 +1,10 @@
+# Reliability and release candidate
+
+- Added bounded recovery failure diagnostics to the existing Quality browser job while retaining the original exit status and public summary format.
+- Allowed the three container scans after a browser failure when the other prerequisites pass. Cache export, registry publication and provenance still require browser success.
+- Fixed BullMQ connection options to preserve named Redis ACL users for all queues. Verified the embedding regression against disposable Redis before and after the fix.
+- Extended the disposable PostgreSQL application restore test to check task and snippet consistency and tenant isolation after restore. Hosted Quality, recovery root cause and production acceptance remain open.
+
 # Publication evidence consolidation
 
 - Reconciled the Codespace-tested commit with the local candidate and verified the archived checksums and audit outputs.

@@ -297,3 +297,20 @@ test('malformed checkpoint structure fails closed', async (t) => {
   await assert.rejects(run);
   assert(!existsSync(output));
 });
+
+test('container scans can run after browser failure while publication still requires success', () => {
+  const workflow = readFileSync(
+    new URL('../../../.github/workflows/main.yml', import.meta.url),
+    'utf8',
+  );
+  const containers = workflow.split('\n  containers:')[1].split('\n  e2e:')[0];
+  assert.match(containers, /!cancelled\(\)/);
+  assert.match(containers, /needs\.e2e\.result == 'success' \|\| needs\.e2e\.result == 'failure'/);
+  for (const gate of ['quality', 'coverage', 'source-security', 'compose', 'hosting-config'])
+    assert(containers.includes(`needs.${gate}.result == 'success'`));
+  const publication = containers.split('- name: Publish exactly the scanned image')[1];
+  assert.equal(
+    (publication.match(/&& success\(\) && needs\.e2e\.result == 'success'/g) ?? []).length,
+    2,
+  );
+});

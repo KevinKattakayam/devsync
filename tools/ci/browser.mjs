@@ -40,6 +40,7 @@ if (flag === '--public-summary' && output) {
       cwd: 'backend',
       env,
       output,
+      recovery: target === 'recovery',
     });
   } catch {
     console.error('Public browser summary could not be generated.');
