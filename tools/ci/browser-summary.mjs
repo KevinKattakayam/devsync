@@ -7,6 +7,51 @@ import { join } from 'node:path';
 
 const outcomes = ['expected', 'unexpected', 'flaky', 'skipped'];
 const attemptStatuses = ['passed', 'failed', 'timedOut', 'skipped', 'interrupted'];
+const checkpoints = new Set([
+  'AUTHENTICATION',
+  'THEME',
+  'LOADING',
+  'ACCESSIBILITY',
+  'OVERFLOW',
+  'CREATE',
+  'EDIT',
+  'VIEWER',
+  'AUTHORIZATION',
+  'ACCEPT',
+  'LINKED_EVIDENCE',
+  'SUPERSESSION',
+  'DELETE',
+  'SOURCE_DELETE',
+  'MISSING_SOURCE',
+  'ERROR_RECOVERY',
+]);
+
+function checkpointResult(result) {
+  let lastCompleted = 'UNKNOWN';
+  let failed = 'UNKNOWN';
+  for (const step of result.steps ?? []) {
+    if (!step || typeof step.title !== 'string') throw invalid();
+    const id = step.title.startsWith('CI_CHECKPOINT:') ? step.title.slice(14) : '';
+    if (!checkpoints.has(id)) continue;
+    if (step.error) failed = id;
+    else lastCompleted = id;
+  }
+  return {
+    lastCompleted,
+    failed: result.status === 'failed' ? failed : 'UNKNOWN',
+    category:
+      result.status === 'timedOut'
+        ? 'TIMEOUT'
+        : result.status === 'interrupted'
+          ? 'INTERRUPTED'
+          : result.status === 'failed'
+            ? failed === 'UNKNOWN'
+              ? 'UNKNOWN'
+              : 'CHECKPOINT_FAILURE'
+            : 'NONE',
+  };
+}
+
 const maxReportBytes = 32 * 1024 * 1024;
 const invalid = () => new Error('Invalid Playwright summary input');
 const list = (value) => {
@@ -50,6 +95,7 @@ function summarize(report, exitCode) {
           column: location(spec.column),
           outcome: test.status,
           attempts,
+          diagnostics: list(test.results).map(checkpointResult),
         });
       }
     }

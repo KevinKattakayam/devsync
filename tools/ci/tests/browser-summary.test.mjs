@@ -194,3 +194,41 @@ test('container workflow suppresses implicit build records while retaining secur
   assert.match(containers, /path: security\/sbom\.cdx\.json/);
   assert(!containers.includes('continue-on-error'));
 });
+
+test('only static checkpoints and bounded categories survive nested sensitive data', async (t) => {
+  const input = report('unexpected', 'failed');
+  input.suites[0].suites[0].specs[0].tests[0].results[0].steps = [
+    { title: 'CI_CHECKPOINT:AUTHENTICATION', duration: 1 },
+    { title: 'CI_CHECKPOINT:EDIT', error: { message: sensitive }, steps: [{ title: sensitive }] },
+    { title: `CI_CHECKPOINT:${sensitive}`, error: { message: sensitive } },
+  ];
+  const { output, run } = fixture(t, JSON.stringify(input), 1);
+  assert.equal(await run(), 1);
+  const text = readFileSync(output, 'utf8');
+  assert(!text.includes(sensitive));
+  assert.deepEqual(JSON.parse(text).tests[0].diagnostics, [
+    { lastCompleted: 'AUTHENTICATION', failed: 'EDIT', category: 'CHECKPOINT_FAILURE' },
+  ]);
+});
+
+test('timeout and unknown checkpoint data cannot claim a failure location', async (t) => {
+  const input = report('unexpected', 'timedOut');
+  input.suites[0].suites[0].specs[0].tests[0].results[0].steps = [
+    { title: `CI_CHECKPOINT:${sensitive}`, error: { message: sensitive } },
+  ];
+  const { output, run } = fixture(t, JSON.stringify(input), 1);
+  assert.equal(await run(), 1);
+  const text = readFileSync(output, 'utf8');
+  assert(!text.includes(sensitive));
+  assert.deepEqual(JSON.parse(text).tests[0].diagnostics, [
+    { lastCompleted: 'UNKNOWN', failed: 'UNKNOWN', category: 'TIMEOUT' },
+  ]);
+});
+
+test('malformed checkpoint structure fails closed', async (t) => {
+  const input = report('unexpected', 'failed');
+  input.suites[0].suites[0].specs[0].tests[0].results[0].steps = [{ title: 123 }];
+  const { output, run } = fixture(t, JSON.stringify(input), 1);
+  await assert.rejects(run);
+  assert(!existsSync(output));
+});
