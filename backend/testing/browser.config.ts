@@ -77,7 +77,7 @@ export default defineConfig({
   ...(process.env.E2E_COLLABORATION_BENCHMARK
     ? { testMatch: 'collaboration-benchmark.spec.ts' }
     : {}),
-  reporter: 'list',
+  reporter: process.env.E2E_PUBLIC_BROWSER_REPORT === '1' ? 'json' : 'list',
   use: {
     baseURL: 'http://127.0.0.1:3001',
     trace: 'off',

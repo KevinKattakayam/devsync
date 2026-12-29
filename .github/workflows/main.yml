@@ -64,6 +64,7 @@ jobs:
           node --test tools/ci/tests/staging-config.test.mjs
           node --test tools/ci/tests/release-source.test.mjs
           node --test tools/ci/tests/verify-quality.test.mjs
+          node --test tools/ci/tests/browser-summary.test.mjs
           cd backend
           node --test testing/runtime-role-guard.test.mjs
           node --test testing/staging-schema-check.test.mjs testing/staging-worker-check.test.mjs
@@ -160,7 +161,9 @@ jobs:
         if: always()
         with:
           name: source-security
-          path: security/*-redacted.json
+          path: |
+            security/gitleaks-redacted.json
+            security/semgrep-redacted.json
           if-no-files-found: warn
   containers:
     needs: [quality, coverage, source-security, e2e, compose, hosting-config]
@@ -286,17 +289,25 @@ jobs:
             frontend/package-lock.json
       - run: npm ci --prefix backend && npm ci --prefix frontend
       - run: npx --prefix backend playwright install --with-deps chromium
-      - run: node tools/ci/browser.mjs "${{ matrix.target }}"
+      - name: Run browser checks and produce public summary
+        id: browser
         env:
           OTEL_SDK_DISABLED: 'true'
+          BROWSER_TARGET: ${{ matrix.target }}
+        run: |
+          summary_dir=$(mktemp -d "$RUNNER_TEMP/devsync-public-browser.XXXXXXXX")
+          status=0
+          node tools/ci/browser.mjs "$BROWSER_TARGET" --public-summary "$summary_dir/summary.json" || status=$?
+          if test -s "$summary_dir/summary.json"; then
+            printf 'summary=%s\n' "$summary_dir/summary.json" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$status"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
+        if: ${{ !cancelled() && steps.browser.outputs.summary != '' }}
         with:
           name: e2e-${{ matrix.target }}
-          path: |
-            backend/test-results/
-            backend/playwright-report/
-          if-no-files-found: warn
+          path: ${{ steps.browser.outputs.summary }}
+          if-no-files-found: error
   compose:
     needs: quality
     runs-on: ubuntu-24.04
@@ -304,12 +315,20 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - run: python3 tools/deployment/verify-compose.py
+      - id: compose
+        run: |
+          summary_dir=$(mktemp -d "$RUNNER_TEMP/devsync-public-compose.XXXXXXXX")
+          status=0
+          COMPOSE_PUBLIC_SUMMARY="$summary_dir/summary.json" python3 tools/deployment/verify-compose.py || status=$?
+          if test -s "$summary_dir/summary.json"; then
+            printf 'summary=%s\n' "$summary_dir/summary.json" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$status"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
+        if: ${{ !cancelled() && steps.compose.outputs.summary != '' }}
         with:
           name: clean-clone-compose
-          path: docs/deployment/evidence/clean-clone/
+          path: ${{ steps.compose.outputs.summary }}
           if-no-files-found: error
 
   hosting-config:
