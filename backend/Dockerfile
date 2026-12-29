@@ -1,6 +1,8 @@
 FROM node:22-alpine@sha256:fe4f6d74e20370acb04ad889077d14d0f64a9c8ea6a42bc60cddf1e844699914 AS base
 WORKDIR /app
-RUN apk add --no-cache openssl ca-certificates zlib=1.4-r0
+RUN apk add --no-cache 'openssl>=3.5.10-r0' ca-certificates zlib=1.4-r0 \
+    'busybox>=1.37.0-r35' 'busybox-binsh>=1.37.0-r35' 'ssl_client>=1.37.0-r35' \
+    'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0'
 
 FROM base AS dependencies
 COPY package.json package-lock.json ./
@@ -13,6 +15,8 @@ RUN npm run build && npx tsc -p tsconfig.seed-build.json
 RUN mkdir -p /state/admin /state/runtime && chown -R node:node /state
 
 FROM build AS tooling
+# COPY preserves clone permissions. The existing directories must be traversable too.
+RUN chown -R node:node /app/docker /app/prisma /app/package.json
 USER node
 CMD ["node", "docker/initialize.mjs"]
 

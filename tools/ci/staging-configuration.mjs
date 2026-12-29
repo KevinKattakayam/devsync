@@ -26,13 +26,20 @@ export function validateStagingConfiguration(env) {
   ];
   if (
     stageServices[0] === stageServices[1] ||
+    productionServices[0] === productionServices[1] ||
     stageServices.some((value) => productionServices.includes(value))
   )
     fail();
   for (const name of ['STAGING_RAILWAY_TOKEN', 'STAGING_VERCEL_TOKEN']) {
     if (typeof env[name] !== 'string' || !env[name].trim()) fail();
   }
-  for (const name of ['STAGING_API_ORIGIN', 'STAGING_FRONTEND_ORIGIN']) {
+  const origins = new Set();
+  for (const name of [
+    'STAGING_API_ORIGIN',
+    'STAGING_FRONTEND_ORIGIN',
+    'PRODUCTION_API_ORIGIN',
+    'PRODUCTION_FRONTEND_ORIGIN',
+  ]) {
     let url;
     try {
       url = new URL(env[name] || '');
@@ -46,8 +53,10 @@ export function validateStagingConfiguration(env) {
       url.password ||
       url.pathname !== '/' ||
       url.search ||
-      url.hash
+      url.hash ||
+      origins.has(url.origin)
     )
       fail();
+    origins.add(url.origin);
   }
 }

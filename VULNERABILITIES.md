@@ -1,3 +1,9 @@
+# Resume-readiness dependency and image review — 2026-12-28
+
+Current full dependency audits after the lockfile changes report 34 Moderate backend findings and zero frontend findings. Both High/Critical gates passed. The first refreshed container scans found five High advisory IDs in Alpine BusyBox and OpenSSL. Both Dockerfiles now require the fixed stable Alpine package versions. Fresh scans of all three rebuilt images reported zero High/Critical findings. [Validation scope](docs/PUBLICATION_EVIDENCE.md)
+
+The inventories below retain earlier results and their original artifact and advisory database scope.
+
 # Release correctness runtime follow-up — 2026-11-08
 
 The current local API, extractor and keyless-local frontend images each have **zero reported findings across all severities** in the retained Trivy0.68.2 scans using the same fresh database. [Exact image IDs, unsuppressed reports and SBOMs](docs/quality/release-correctness/README.md) are retained in docs/quality/release-correctness. This is local amd64 evidence, not hosted CI, an all-architecture assessment or production approval.

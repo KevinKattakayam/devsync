@@ -89,5 +89,19 @@ finally:
         run(compose+['logs','--no-color'],'compose-logs.txt',check=False)
         run(compose+['down','--volumes','--remove-orphans'],'cleanup.txt',check=False)
     (output/'result.json').write_text(json.dumps(report,indent=2)+'\n')
-print(json.dumps(report,indent=2))
+public_summary = os.environ.get('COMPOSE_PUBLIC_SUMMARY')
+if public_summary:
+    # Deliberately omit subprocess output, exception text and runtime identifiers.
+    safe_checks = {
+        key: value for key, value in report['checks'].items()
+        if type(value) in (bool, int)
+    }
+    summary = {'status': report['status'], 'checks': safe_checks}
+    pending = Path(public_summary + '.pending')
+    with pending.open('x') as handle:
+        json.dump(summary, handle)
+        handle.write('\n')
+    pending.rename(public_summary)
+else:
+    print(json.dumps(report,indent=2))
 if report['status']!='passed': raise SystemExit(1)

@@ -46,17 +46,39 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - name: Block staging promotion until full topology and release identity are verified
         run: node tools/ci/verify-staging-topology.mjs
+        env:
+          REVIEWED_SHA: ${{ needs.verify.outputs.sha }}
+          STAGING_RAILWAY_TOKEN: ${{ secrets.STAGING_RAILWAY_TOKEN }}
+          STAGING_VERCEL_TOKEN: ${{ secrets.STAGING_VERCEL_TOKEN }}
+          STAGING_RAILWAY_PROJECT_ID: ${{ vars.STAGING_RAILWAY_PROJECT_ID }}
+          STAGING_RAILWAY_ENVIRONMENT_ID: ${{ vars.STAGING_RAILWAY_ENVIRONMENT_ID }}
+          STAGING_RAILWAY_API_SERVICE_ID: ${{ vars.STAGING_RAILWAY_API_SERVICE_ID }}
+          STAGING_RAILWAY_WORKER_SERVICE_ID: ${{ vars.STAGING_RAILWAY_WORKER_SERVICE_ID }}
+          STAGING_RAILWAY_API_DEPLOYMENT_ID: ${{ vars.STAGING_RAILWAY_API_DEPLOYMENT_ID }}
+          STAGING_RAILWAY_WORKER_DEPLOYMENT_ID: ${{ vars.STAGING_RAILWAY_WORKER_DEPLOYMENT_ID }}
+          STAGING_VERCEL_PROJECT_ID: ${{ vars.STAGING_VERCEL_PROJECT_ID }}
+          STAGING_VERCEL_ORG_ID: ${{ vars.STAGING_VERCEL_ORG_ID }}
+          STAGING_API_ORIGIN: ${{ vars.STAGING_API_ORIGIN }}
+          STAGING_FRONTEND_ORIGIN: ${{ vars.STAGING_FRONTEND_ORIGIN }}
+          PRODUCTION_RAILWAY_PROJECT_ID: ${{ vars.PRODUCTION_RAILWAY_PROJECT_ID }}
+          PRODUCTION_RAILWAY_ENVIRONMENT_ID: ${{ vars.PRODUCTION_RAILWAY_ENVIRONMENT_ID }}
+          PRODUCTION_RAILWAY_API_SERVICE_ID: ${{ vars.PRODUCTION_RAILWAY_API_SERVICE_ID }}
+          PRODUCTION_RAILWAY_WORKER_SERVICE_ID: ${{ vars.PRODUCTION_RAILWAY_WORKER_SERVICE_ID }}
+          PRODUCTION_VERCEL_PROJECT_ID: ${{ vars.PRODUCTION_VERCEL_PROJECT_ID }}
+          PRODUCTION_API_ORIGIN: ${{ vars.PRODUCTION_API_ORIGIN }}
+          PRODUCTION_FRONTEND_ORIGIN: ${{ vars.PRODUCTION_FRONTEND_ORIGIN }}
       - name: Build and deploy the existing Vercel project's preview environment
         working-directory: frontend
         env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
-          PREVIEW_DOMAIN: ${{ vars.PREVIEW_DOMAIN }}
+          VERCEL_TOKEN: ${{ secrets.STAGING_VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ vars.STAGING_VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ vars.STAGING_VERCEL_PROJECT_ID }}
+          STAGING_FRONTEND_ORIGIN: ${{ vars.STAGING_FRONTEND_ORIGIN }}
         run: |
-          test -n "$VERCEL_TOKEN" && test -n "$VERCEL_ORG_ID" && test -n "$VERCEL_PROJECT_ID" && test -n "$PREVIEW_DOMAIN"
+          test -n "$VERCEL_TOKEN" && test -n "$VERCEL_ORG_ID" && test -n "$VERCEL_PROJECT_ID" && test -n "$STAGING_FRONTEND_ORIGIN"
+          preview_domain=$(node -p 'new URL(process.env.STAGING_FRONTEND_ORIGIN).hostname')
           npm ci
           npx --yes vercel@65.9.0 pull --yes --environment=preview --token "$VERCEL_TOKEN"
           npx --yes vercel@65.9.0 build --token "$VERCEL_TOKEN"
           deployment=$(npx --yes vercel@65.9.0 deploy --prebuilt --token "$VERCEL_TOKEN")
-          npx --yes vercel@65.9.0 alias set "$deployment" "$PREVIEW_DOMAIN" --token "$VERCEL_TOKEN"
+          npx --yes vercel@65.9.0 alias set "$deployment" "$preview_domain" --token "$VERCEL_TOKEN"

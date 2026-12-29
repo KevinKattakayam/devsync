@@ -55,8 +55,12 @@ async function capture(page: Page, name: string) {
   console.log(
     `${name}: ${report.violations.length} axe violations; ${report.incomplete.length} incomplete`,
   );
-  expect(report.violations).toEqual([]);
-  expect(report.scrollWidth).toBeLessThanOrEqual(report.viewport);
+  await test.step('CI_CHECKPOINT:ACCESSIBILITY', async () => {
+    expect(report.violations).toEqual([]);
+  });
+  await test.step('CI_CHECKPOINT:OVERFLOW', async () => {
+    expect(report.scrollWidth).toBeLessThanOrEqual(report.viewport);
+  });
 }
 for (const theme of ['dark', 'light'] as const)
   for (const width of [1440, 390])
@@ -73,10 +77,10 @@ for (const theme of ['dark', 'light'] as const)
       });
       const label = `${theme}-${width}`;
       try {
-        await login(context, 'owner');
-        await login(viewer, 'viewer');
-        await setFixtureTheme(context, theme);
-        await setFixtureTheme(viewer, theme);
+        await test.step('CI_CHECKPOINT:AUTHENTICATION', () => login(context, 'owner'));
+        await test.step('CI_CHECKPOINT:AUTHENTICATION', () => login(viewer, 'viewer'));
+        await test.step('CI_CHECKPOINT:THEME', () => setFixtureTheme(context, theme));
+        await test.step('CI_CHECKPOINT:THEME', () => setFixtureTheme(viewer, theme));
         const sourceTitle = `Receipt source ${label}`;
         const created = await context.request.post(`${api}/workspaces/${workspace}/documents`, {
           data: { title: sourceTitle },
@@ -95,7 +99,8 @@ for (const theme of ['dark', 'light'] as const)
         });
         await page.goto(`/workspace/${workspace}/decisions`);
         await expectFixtureTheme(page, theme);
-        await expect(page.getByRole('status', { name: 'Loading decision receipts' })).toBeVisible();
+        await test.step('CI_CHECKPOINT:LOADING', () =>
+          expect(page.getByRole('status', { name: 'Loading decision receipts' })).toBeVisible());
         await capture(page, `${label}-loading`);
         release();
         await context.unrouteAll({ behavior: 'wait' });
@@ -134,7 +139,7 @@ for (const theme of ['dark', 'light'] as const)
           return page.getByRole('article', { name: title, exact: true });
         }
         const title = `Decision ${label}`;
-        let article = await createReceipt(title);
+        let article = await test.step('CI_CHECKPOINT:CREATE', () => createReceipt(title));
         await expect(article.getByText('Draft', { exact: true })).toBeVisible();
         await article.getByRole('button', { name: 'Edit draft' }).focus();
         await page.keyboard.press('Enter');
@@ -142,7 +147,8 @@ for (const theme of ['dark', 'light'] as const)
         await page.keyboard.press('Escape');
         await expect(page.getByRole('dialog')).toHaveCount(0);
         await expect(article.getByRole('button', { name: 'Edit draft' })).toBeFocused();
-        await article.getByRole('button', { name: 'Edit draft' }).click();
+        await test.step('CI_CHECKPOINT:EDIT', () =>
+          article.getByRole('button', { name: 'Edit draft' }).click());
         await page
           .getByRole('dialog')
           .getByRole('textbox', { name: 'Rationale and tradeoffs' })
@@ -158,7 +164,8 @@ for (const theme of ['dark', 'light'] as const)
         });
         await expectFixtureTheme(viewerPage, theme);
         await expect(viewerPage.getByRole('heading', { name: title, exact: true })).toBeVisible();
-        await expect(viewerPage.getByRole('button', { name: 'New receipt' })).toHaveCount(0);
+        await test.step('CI_CHECKPOINT:VIEWER', () =>
+          expect(viewerPage.getByRole('button', { name: 'New receipt' })).toHaveCount(0));
         await expect(viewerPage.getByRole('button', { name: 'Edit draft' })).toHaveCount(0);
         await capture(viewerPage, `${label}-viewer`);
         const recordsResponse = await context.request.get(
@@ -186,7 +193,9 @@ for (const theme of ['dark', 'light'] as const)
           excerpt: receipt.excerpt,
         };
         const endpoint = `${api}/v2/workspaces/${workspace}/decisions`;
-        expect((await viewer.request.post(endpoint, { data: content })).status()).toBe(403);
+        await test.step('CI_CHECKPOINT:AUTHORIZATION', async () => {
+          expect((await viewer.request.post(endpoint, { data: content })).status()).toBe(403);
+        });
         expect(
           (
             await viewer.request.patch(`${endpoint}/${receipt.id}`, {
@@ -204,7 +213,8 @@ for (const theme of ['dark', 'light'] as const)
         await article.getByRole('button', { name: 'Accept decision' }).click();
         await capture(page, `${label}-accept-confirmation`);
         await page.getByRole('dialog').getByRole('button', { name: 'Confirm acceptance' }).click();
-        await expect(article.getByText('Accepted', { exact: true })).toBeVisible();
+        await test.step('CI_CHECKPOINT:ACCEPT', () =>
+          expect(article.getByText('Accepted', { exact: true })).toBeVisible());
         const linkedSource = article.getByRole('region', { name: 'Linked source' });
         await expect(
           linkedSource.getByRole('link', {
@@ -221,7 +231,8 @@ for (const theme of ['dark', 'light'] as const)
           .selectOption({ label: 'Review workspace permissions' });
         await article.getByLabel('Evidence description').fill(`Task link ${label}`);
         await article.getByRole('button', { name: 'Record evidence' }).click();
-        await expect(article.getByText(`Task link ${label}`, { exact: true })).toBeVisible();
+        await test.step('CI_CHECKPOINT:LINKED_EVIDENCE', () =>
+          expect(article.getByText(`Task link ${label}`, { exact: true })).toBeVisible());
         await expect(
           article.getByRole('link', { name: 'Open task board for Review workspace permissions' }),
         ).toHaveAttribute('href', `/workspace/${workspace}/kanban`);
@@ -265,25 +276,26 @@ for (const theme of ['dark', 'light'] as const)
           .getByRole('dialog')
           .getByRole('button', { name: 'Confirm supersession' })
           .click();
-        await expect(article.getByText('Superseded', { exact: true })).toBeVisible();
+        await test.step('CI_CHECKPOINT:SUPERSESSION', () =>
+          expect(article.getByText('Superseded', { exact: true })).toBeVisible());
         await capture(page, `${label}-final`);
         const removable = await createReceipt(`Disposable ${label}`);
         await removable.getByRole('button', { name: 'Delete draft' }).click();
         await capture(page, `${label}-delete-confirmation`);
-        await test.step('confirm draft deletion and observe the deleted row', async () => {
+        await test.step('CI_CHECKPOINT:DELETE', async () => {
           await page
             .getByRole('dialog')
             .getByRole('button', { name: 'Delete draft', exact: true })
             .click({ timeout: 15000 });
           await expect(removable).toHaveCount(0);
         });
-        await test.step('delete the now-unreferenced source document', async () => {
+        await test.step('CI_CHECKPOINT:SOURCE_DELETE', async () => {
           const response = await context.request.delete(`${api}/documents/${document.id}`, {
             timeout: 15000,
           });
           expect(response.ok()).toBe(true);
         });
-        await test.step('refresh and observe the missing-source decision', async () => {
+        await test.step('CI_CHECKPOINT:MISSING_SOURCE', async () => {
           await page.getByRole('button', { name: 'Refresh receipts' }).click({ timeout: 15000 });
           await expect(article).toHaveCount(0);
           await expect(page.getByRole('button', { name: 'Refresh receipts' })).toBeVisible();
@@ -298,7 +310,8 @@ for (const theme of ['dark', 'light'] as const)
         ).toBeVisible();
         await capture(page, `${label}-error`);
         await context.unrouteAll({ behavior: 'wait' });
-        await page.getByRole('button', { name: 'Try again' }).click();
+        await test.step('CI_CHECKPOINT:ERROR_RECOVERY', () =>
+          page.getByRole('button', { name: 'Try again' }).click());
         await expect(page.getByRole('button', { name: 'New receipt' })).toBeVisible();
       } finally {
         await context.close();

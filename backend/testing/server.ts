@@ -65,10 +65,10 @@ async function main() {
               ? await tx.documentUpdate.findMany({
                   where: room,
                   orderBy: { id: 'asc' },
-                  select: { update: true },
+                  select: { id: true, digest: true, update: true },
                 })
               : undefined;
-            const markerPresence = markers?.length
+            const diagnostic = markers?.length
               ? (() => {
                   const document = new Y.Doc();
                   try {
@@ -76,9 +76,18 @@ async function main() {
                     for (const update of journalUpdates ?? [])
                       Y.applyUpdate(document, update.update);
                     const xml = document.getXmlFragment('default').toString();
-                    return Object.fromEntries(
-                      markers.map((marker) => [marker, xml.includes(marker)]),
-                    );
+                    return {
+                      markerPresence: Object.fromEntries(
+                        markers.map((marker) => [marker, xml.includes(marker)]),
+                      ),
+                      stateVector: Array.from(Y.decodeStateVector(Y.encodeStateVector(document))),
+                      checkpoint: record.yjsState?.toString('base64') ?? null,
+                      journal: journalUpdates?.map(({ id, digest, update }) => ({
+                        id: String(id),
+                        digest,
+                        update: update.toString('base64'),
+                      })),
+                    };
                   } finally {
                     document.destroy();
                   }
@@ -89,7 +98,7 @@ async function main() {
                 journalUpdates?.length ?? (await tx.documentUpdate.count({ where: room })),
               snapshotBytes: record.yjsState?.length ?? 0,
               revision: record.crdtRevision,
-              ...(markerPresence ? { markerPresence } : {}),
+              ...diagnostic,
             };
           }),
       }),

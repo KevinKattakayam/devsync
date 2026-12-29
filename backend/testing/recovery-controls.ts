@@ -18,6 +18,9 @@ interface RecoveryActions {
     snapshotBytes: number;
     revision: number;
     markerPresence?: Record<string, boolean>;
+    stateVector?: [number, number][];
+    checkpoint?: string | null;
+    journal?: { id: string; digest: string; update: string }[];
   }>;
 }
 const roomInput = z

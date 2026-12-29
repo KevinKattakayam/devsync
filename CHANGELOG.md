@@ -1,3 +1,33 @@
+# Publication evidence consolidation
+
+- Reconciled the Codespace-tested commit with the local candidate and verified the archived checksums and audit outputs.
+- Added a public evidence summary and a publication procedure that keeps raw traces and private metadata in local history.
+
+# Dedicated Codespace acceptance
+
+- Added bounded recovery repetition controls and disk admission to the existing runner.
+- Fixed staging verification for the reviewed source archive by increasing its finite capture limit from 128 to 160 MiB.
+- Completed fixture recovery and browser-matched benchmarking on the exact unpublished candidate, with verified transfer of raw evidence. Preserved the historical incident and release classifications.
+
+# Browser input reliability investigation
+
+- Added fixture-only input, focus, editability, editor lifecycle, and ProseMirror tracing, plus per-edit operation-lifecycle acceptance and negative controls.
+- Preserved the historical B23 and A4 failures. Recorded the bounded resource stops and the partial benchmark on the same browser version as the retained baseline.
+
+# Collaboration recovery investigation
+
+- Added bounded, fixture-only tracing of native input, local Yjs transactions, WebSocket sync/status frames, IndexedDB drafts, and durable checkpoints and journals.
+- Added a deterministic operation-ID regression for split markers and an auditor for browser recovery artifacts. A new loaded run isolated a skipped browser input before Yjs. The fully instrumented quiet run verified all 70 acknowledged repeated operations after restart, including operations whose Yjs encoding reused a text prefix. The historical failure remains open and release stays **FAIL**.
+
+# Resume-readiness validation
+
+- Refreshed dependency locks for newly reported High and Critical advisories and aligned Next.js and its ESLint config on 16.5.3.
+- Applied Alpine package fixes for BusyBox and OpenSSL, and added deterministic regressions to retain the existing coverage baselines.
+- Tightened exact-revision Quality verification and added staging target, deployment identity and API readiness checks. Staging alias promotion remains blocked pending the private runtime and worker checks.
+- Added a disposable collaboration latency harness and expanded the restore rehearsal to verify a fresh API, runtime grants, checkpoint and journal reconstruction, and denial of a cross-tenant write after restore.
+- Fixed non-root access to local initialization scripts, migrations and package metadata when building from a restrictive checkout.
+- Corrected the README quickstart and added the [release evidence summary](docs/PUBLICATION_EVIDENCE.md).
+
 # GitHub CI stabilization — backend coverage baseline
 
 - Corrected the collaboration integration coverage gap: the old excess-connection check used an unauthenticated raw socket, so it did not exercise the authenticated `connected` limit hook. Added deterministic coverage of both global and per-room limits after a real fixture client is admitted, asserting over-limit connection cleanup and socket closure. Added regression cases for workspace-policy rejection of empty and overlong identity/resource IDs before database access.

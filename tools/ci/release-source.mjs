@@ -13,7 +13,8 @@ export function createReviewedSourceBundle(repository, reviewedSha) {
     env,
     stdio: ['ignore', 'pipe', 'pipe'],
     timeout: 30000,
-    maxBuffer: 128 * 1024 * 1024,
+    // Keep a finite capture limit with room for the reviewed repository archive.
+    maxBuffer: 160 * 1024 * 1024,
   };
   let head;
   try {

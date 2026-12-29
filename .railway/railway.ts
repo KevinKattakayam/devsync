@@ -40,6 +40,7 @@ export default defineRailway((context) => {
     build,
     deploy,
     start: 'node docker/entrypoint.mjs node dist/worker.js',
+    preDeploy: 'node node_modules/prisma/build/index.js migrate status',
     replicas: 1,
     env: { ...env, PROCESS_ROLE: 'worker' },
   });

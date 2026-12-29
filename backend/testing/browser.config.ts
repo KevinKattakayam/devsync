@@ -1,6 +1,7 @@
 import { defineConfig } from '@playwright/test';
 export default defineConfig({
   testDir: './browser',
+  outputDir: process.env.E2E_PLAYWRIGHT_OUTPUT_DIR,
   testMatch: process.env.E2E_PORTABILITY
     ? 'portability.spec.ts'
     : process.env.E2E_INBOX
@@ -70,9 +71,13 @@ export default defineConfig({
   ...(process.env.E2E_SHELL_UPDATE === '1' ? { updateSnapshots: 'all' as const } : {}),
   expect: { timeout: 15000 },
   workers: 1,
+  ...(process.env.E2E_RECOVERY_FAIL_FAST === '1' ? { maxFailures: 1 } : {}),
   retries: 0,
   forbidOnly: true,
-  reporter: 'list',
+  ...(process.env.E2E_COLLABORATION_BENCHMARK
+    ? { testMatch: 'collaboration-benchmark.spec.ts' }
+    : {}),
+  reporter: process.env.E2E_PUBLIC_BROWSER_REPORT === '1' ? 'json' : 'list',
   use: {
     baseURL: 'http://127.0.0.1:3001',
     trace: 'off',

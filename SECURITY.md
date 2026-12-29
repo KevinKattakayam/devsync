@@ -1,6 +1,6 @@
 # Security policy
 
-DevSync remains under development. The latest local runtime scans show0 Critical/0 High, with4 Medium findings in the backend and zero findings in the frontend. Read the [inventory](VULNERABILITIES.md), [final report](docs/FINAL_REPORT.md) and [current progress](docs/PROGRESS.md) before deploying. No supported-version SLA, penetration-test certification or production approval is asserted.
+DevSync remains under development. Current dependency audits passed the High/Critical gate. See the [validation scope](docs/PUBLICATION_EVIDENCE.md) and the [vulnerability inventory](VULNERABILITIES.md).
 
 ## Private reporting
 
