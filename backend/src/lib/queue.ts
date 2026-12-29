@@ -8,6 +8,7 @@ import Redis from 'ioredis';
 const connection = {
   host: redis.options.host,
   port: redis.options.port,
+  username: redis.options.username,
   password: redis.options.password,
   db: redis.options.db,
   tls: redis.options.tls,
@@ -69,7 +70,6 @@ export function getQueue(name: string): Queue {
       name === QueueNames.AUTOMATION
         ? new Redis({
             ...connection,
-            username: redis.options.username,
             maxRetriesPerRequest: 1,
             enableOfflineQueue: false,
             connectTimeout: 3000,
@@ -120,10 +120,7 @@ export function createWorker<T = unknown>(
         }
       : processor;
   const worker = new Worker<T>(queueName, safeProcessor, {
-    connection:
-      queueName === QueueNames.AUTOMATION
-        ? { ...connection, username: redis.options.username }
-        : connection,
+    connection,
     concurrency,
   });
 
