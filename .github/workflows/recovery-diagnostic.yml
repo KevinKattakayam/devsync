@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   recovery:
-    if: github.event.created && github.run_attempt == 1
+    if: github.event.before == '0700a75d8209d84e9253a89c30b21e05601cbe4d' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
