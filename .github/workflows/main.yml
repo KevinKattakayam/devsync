@@ -64,7 +64,7 @@ jobs:
           node --test tools/ci/tests/staging-config.test.mjs
           node --test tools/ci/tests/release-source.test.mjs
           node --test tools/ci/tests/verify-quality.test.mjs
-          node --test tools/ci/tests/browser-summary.test.mjs
+          node --test tools/ci/tests/browser-summary.test.mjs tools/ci/tests/recovery-diagnostics.test.mjs
           cd backend
           node --test testing/runtime-role-guard.test.mjs
           node --test testing/staging-schema-check.test.mjs testing/staging-worker-check.test.mjs
@@ -170,6 +170,12 @@ jobs:
       DOCKER_BUILD_RECORD_UPLOAD: 'false'
       DOCKER_BUILD_SUMMARY: 'false'
     needs: [quality, coverage, source-security, e2e, compose, hosting-config]
+    # Keep scanning after a browser failure. Image publication still requires every gate.
+    if: >-
+      ${{ !cancelled() && needs.quality.result == 'success' &&
+          needs.coverage.result == 'success' && needs.source-security.result == 'success' &&
+          needs.compose.result == 'success' && needs.hosting-config.result == 'success' &&
+          (needs.e2e.result == 'success' || needs.e2e.result == 'failure') }}
     permissions:
       contents: read
       packages: write
@@ -206,7 +212,7 @@ jobs:
           push: false
           tags: devsync-${{ matrix.artifact }}:ci
           cache-from: type=gha,scope=${{ matrix.artifact }}
-          cache-to: type=gha,scope=${{ matrix.artifact }},mode=max
+          cache-to: ${{ needs.e2e.result == 'success' && format('type=gha,scope={0},mode=max', matrix.artifact) || '' }}
           build-args: |
             DEPLOYMENT_MODE=production
             NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=${{ vars.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
@@ -234,7 +240,7 @@ jobs:
           if-no-files-found: error
           retention-days: 365
       - name: Publish exactly the scanned image after all gates
-        if: github.event_name == 'push' && matrix.target != 'ci-runner'
+        if: github.event_name == 'push' && matrix.target != 'ci-runner' && success() && needs.e2e.result == 'success'
         id: publish
         env:
           GHCR_TOKEN: ${{ github.token }}
@@ -247,7 +253,7 @@ jobs:
           echo "image=${image%:*}" >> "$GITHUB_OUTPUT"
           echo "digest=${reference##*@}" >> "$GITHUB_OUTPUT"
       - name: Preserve build provenance
-        if: github.event_name == 'push' && matrix.target != 'ci-runner'
+        if: github.event_name == 'push' && matrix.target != 'ci-runner' && success() && needs.e2e.result == 'success'
         uses: actions/attest-build-provenance@96b4a1ef7235a096b17240c259729fdd70c83d45
         with:
           subject-name: ${{ steps.publish.outputs.image }}
