@@ -57,7 +57,8 @@ jobs:
         if: always()
         shell: bash
         run: |
-          python3 - "$RUNNER_TEMP/devsync-recovery/quiet-1" >>"$GITHUB_STEP_SUMMARY" <<'PY'
+          umask 077
+          python3 - "$RUNNER_TEMP/devsync-recovery/quiet-1" 2>"$RUNNER_TEMP/devsync-recovery-summary.stderr" <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
           import json
           import sys
           from pathlib import Path
