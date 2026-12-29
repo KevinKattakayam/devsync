@@ -253,6 +253,7 @@ test('actual browser replicas recover journal and snapshots across latency, offl
   };
   let presence: ReturnType<typeof io> | undefined;
   try {
+    await test.step('CI_CHECKPOINT:RECOVERY_STARTED', async () => {});
     await mkdir(output, { recursive: true });
     await Promise.all(contexts.map((context, i) => login(context, roles[i])));
     const workspaceResponse = await contexts[0].request.post(`${api}/workspaces`, {
@@ -337,6 +338,7 @@ test('actual browser replicas recover journal and snapshots across latency, offl
     await expect(editor(pages[2])).toHaveAttribute('contenteditable', 'false');
     for (const page of pages) await expect(saved(page)).toBeVisible();
     await expect(pages[0].getByText('2 collaborators', { exact: true })).toBeVisible();
+    await test.step('CI_CHECKPOINT:RECOVERY_READY', async () => {});
     delayMs[0] = 600;
     const beforeAck = acknowledgements[0];
     await Promise.all([
@@ -350,6 +352,7 @@ test('actual browser replicas recover journal and snapshots across latency, offl
       await expect.poll(() => editorText(page)).toContain('OWNER_CONCURRENT');
       await expect.poll(() => editorText(page)).toContain('EDITOR_CONCURRENT');
     }
+    await test.step('CI_CHECKPOINT:RECOVERY_CONCURRENT', async () => {});
     report.concurrentConvergence = true;
     report.injectedLatency = {
       client: 'owner',
@@ -388,6 +391,7 @@ test('actual browser replicas recover journal and snapshots across latency, offl
       await expect.poll(() => editorText(page)).toContain('ONLINE_DURING_PARTITION');
     }
     await expect(saved(pages[0])).toBeVisible();
+    await test.step('CI_CHECKPOINT:RECOVERY_OFFLINE', async () => {});
     report.indexedDbReloadAndPartitionMerge = true;
 
     const markers = Array.from({ length: 35 }, (_, n) => [`[A${n}]`, `[B${n}]`]);
@@ -515,6 +519,7 @@ test('actual browser replicas recover journal and snapshots across latency, offl
     }
     for (const i of [0, 1]) await expect(saved(pages[i])).toBeVisible();
     await expect.poll(async () => new Set(await Promise.all(pages.map(editorText))).size).toBe(1);
+    await test.step('CI_CHECKPOINT:RECOVERY_70_EDITS', async () => {});
     const afterRepeated = await control('state', room);
     expect(afterRepeated.revision).toBeGreaterThanOrEqual(70);
     expect(afterRepeated.journalRows).toBeLessThan(64);
@@ -524,6 +529,7 @@ test('actual browser replicas recover journal and snapshots across latency, offl
       await contexts[0].request.get(`${api}/documents/${documentId}`)
     ).json();
     for (const marker of allMarkers) expect(snapshotText(checkpoint)).toContain(marker);
+    await test.step('CI_CHECKPOINT:RECOVERY_COMPACTION', async () => {});
     await append(pages[0], 'ACKNOWLEDGED_BEFORE_SIGKILL ');
     await expect(saved(pages[0])).toBeVisible();
     const beforeCrash = await control('state', { ...room, markers: allMarkers });
@@ -576,6 +582,7 @@ test('actual browser replicas recover journal and snapshots across latency, offl
       JSON.stringify(await Promise.all([...pages, freshPage].map(editorText))) + '\n',
     );
     expect(reencodeDurable(afterRestart)).toEqual(reencodeDurable(beforeCrash));
+    await test.step('CI_CHECKPOINT:RECOVERY_RESTART', async () => {});
     report.snapshotAndJournalSurviveSigkill = {
       generationBefore: generation,
       generationAfter: generation + 1,
@@ -605,6 +612,7 @@ test('actual browser replicas recover journal and snapshots across latency, offl
       await contexts[0].request.get(`${api}/documents/${documentId}`)
     ).json();
     expect(JSON.stringify(canonical.content)).not.toContain('VIEWER_UNAUTHORIZED_UPDATE');
+    await test.step('CI_CHECKPOINT:RECOVERY_VIEWER', async () => {});
     report.viewerUpdateRejectedByActualProtocol = true;
 
     const fixtureToken = await (await contexts[1].request.get(`${origin}/__test/token`)).json();
@@ -649,6 +657,7 @@ test('actual browser replicas recover journal and snapshots across latency, offl
       await contexts[0].request.get(`${api}/documents/${documentId}`)
     ).json();
     expect(JSON.stringify(authoritative.content)).not.toContain('REVOKED_PENDING_UPDATE');
+    await test.step('CI_CHECKPOINT:RECOVERY_REVOCATION', async () => {});
     report.memberRevocation = {
       apiDenied: true,
       yjsClosed: true,
@@ -669,6 +678,8 @@ test('actual browser replicas recover journal and snapshots across latency, offl
     await writeFile(resolve(output, 'RESULTS.json'), JSON.stringify(report, null, 2) + '\n');
     presence?.disconnect();
     await Promise.all(contexts.map((context) => context.close()));
+    if (report.status === 'passed')
+      await test.step('CI_CHECKPOINT:RECOVERY_CLEANUP', async () => {});
   }
 });
 

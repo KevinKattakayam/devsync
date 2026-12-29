@@ -1,5 +1,14 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -207,7 +216,12 @@ test('only static checkpoints and bounded categories survive nested sensitive da
   const text = readFileSync(output, 'utf8');
   assert(!text.includes(sensitive));
   assert.deepEqual(JSON.parse(text).tests[0].diagnostics, [
-    { lastCompleted: 'AUTHENTICATION', failed: 'EDIT', category: 'CHECKPOINT_FAILURE' },
+    {
+      lastCompleted: 'AUTHENTICATION',
+      failed: 'EDIT',
+      location: null,
+      category: 'CHECKPOINT_FAILURE',
+    },
   ]);
 });
 
@@ -221,8 +235,59 @@ test('timeout and unknown checkpoint data cannot claim a failure location', asyn
   const text = readFileSync(output, 'utf8');
   assert(!text.includes(sensitive));
   assert.deepEqual(JSON.parse(text).tests[0].diagnostics, [
-    { lastCompleted: 'UNKNOWN', failed: 'UNKNOWN', category: 'TIMEOUT' },
+    { lastCompleted: 'UNKNOWN', failed: 'UNKNOWN', location: null, category: 'TIMEOUT' },
   ]);
+});
+
+test('installed Playwright reporter supplies a validated assertion location and nonzero status', async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'devsync-reporter-location-'));
+  t.after(() => rmSync(directory, { recursive: true }));
+  const browser = join(directory, 'testing/browser');
+  mkdirSync(browser, { recursive: true });
+  const modules = new URL('../../../backend/node_modules', import.meta.url).pathname;
+  symlinkSync(modules, join(directory, 'node_modules'));
+  writeFileSync(
+    join(browser, 'recovery.spec.ts'),
+    "import {test, expect} from '@playwright/test';\ntest('synthetic', () => {\n  expect(1).toBe(2);\n});\n",
+  );
+  writeFileSync(
+    join(directory, 'playwright.config.cjs'),
+    "module.exports={testDir:'testing/browser',testMatch:'recovery.spec.ts',reporter:'json',retries:0};\n",
+  );
+  const output = join(directory, 'summary.json');
+  const result = await runPublicBrowser({
+    command: process.execPath,
+    args: [
+      join(modules, '@playwright/test/cli.js'),
+      'test',
+      '--config',
+      join(directory, 'playwright.config.cjs'),
+    ],
+    cwd: directory,
+    env: { ...process.env, RUNNER_TEMP: directory },
+    output,
+  });
+  assert.notEqual(result, 0);
+  const text = readFileSync(output, 'utf8');
+  assert(!text.includes(directory));
+  const summary = JSON.parse(text);
+  assert.deepEqual(summary.tests[0].diagnostics[0].location, {
+    fileId: summary.tests[0].fileId,
+    line: 3,
+    column: 13,
+  });
+});
+
+test('ambiguous and injected source locations are suppressed', async (t) => {
+  const input = report('unexpected', 'failed');
+  const result = input.suites[0].suites[0].specs[0].tests[0].results[0];
+  result.error.location = { file: sensitive, line: 3, column: 1 };
+  result.errors = [{ location: { file: sensitive, line: 900000, column: 1 }, message: sensitive }];
+  const { output, run } = fixture(t, JSON.stringify(input), 1);
+  assert.equal(await run(), 1);
+  const text = readFileSync(output, 'utf8');
+  assert(!text.includes(sensitive));
+  assert.equal(JSON.parse(text).tests[0].diagnostics[0].location, null);
 });
 
 test('malformed checkpoint structure fails closed', async (t) => {

@@ -1,9 +1,10 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
+import { lstatSync, readFileSync } from 'node:fs';
 import { link, mkdtemp, open, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 const outcomes = ['expected', 'unexpected', 'flaky', 'skipped'];
 const attemptStatuses = ['passed', 'failed', 'timedOut', 'skipped', 'interrupted'];
@@ -24,9 +25,79 @@ const checkpoints = new Set([
   'SOURCE_DELETE',
   'MISSING_SOURCE',
   'ERROR_RECOVERY',
+  'RECOVERY_STARTED',
+  'RECOVERY_READY',
+  'RECOVERY_CONCURRENT',
+  'RECOVERY_OFFLINE',
+  'RECOVERY_70_EDITS',
+  'RECOVERY_COMPACTION',
+  'RECOVERY_RESTART',
+  'RECOVERY_VIEWER',
+  'RECOVERY_REVOCATION',
+  'RECOVERY_CLEANUP',
 ]);
 
-function checkpointResult(result) {
+const sourceFiles = new Set(
+  [
+    'ai-cost',
+    'ai',
+    'async-digest',
+    'automation',
+    'capture',
+    'collaboration-benchmark',
+    'contracts',
+    'dashboard',
+    'decision-execution',
+    'decisions',
+    'editor',
+    'github-trail',
+    'grounded-ai',
+    'identity-lifecycle',
+    'inbox',
+    'journeys',
+    'kanban',
+    'portability',
+    'quality',
+    'recovery',
+    'search',
+    'settings',
+    'shell',
+    'snippet-safety',
+  ].map((name) => `${name}.spec.ts`),
+);
+
+function errorLocation(result, file, cwd) {
+  if (!sourceFiles.has(file)) return null;
+  const errors = [result.error, ...(Array.isArray(result.errors) ? result.errors : [])].filter(
+    Boolean,
+  );
+  if (!errors.length || errors.some((error) => !error.location)) return null;
+  const source = resolve(cwd, 'testing/browser', file);
+  try {
+    if (!lstatSync(source).isFile()) return null;
+    const lines = readFileSync(source, 'utf8').split('\n');
+    const places = errors.map(({ location: place }) => {
+      if (
+        place.file !== source ||
+        !Number.isSafeInteger(place.line) ||
+        !Number.isSafeInteger(place.column) ||
+        place.line < 1 ||
+        place.line > lines.length ||
+        place.column < 1 ||
+        place.column > lines[place.line - 1].length + 1
+      )
+        return null;
+      return { fileId: hash(file), line: place.line, column: place.column };
+    });
+    if (places.some((place) => !place || JSON.stringify(place) !== JSON.stringify(places[0])))
+      return null;
+    return places[0];
+  } catch {
+    return null;
+  }
+}
+
+function checkpointResult(result, file, cwd) {
   let lastCompleted = 'UNKNOWN';
   let failed = 'UNKNOWN';
   for (const step of result.steps ?? []) {
@@ -39,6 +110,7 @@ function checkpointResult(result) {
   return {
     lastCompleted,
     failed: result.status === 'failed' ? failed : 'UNKNOWN',
+    location: errorLocation(result, file, cwd),
     category:
       result.status === 'timedOut'
         ? 'TIMEOUT'
@@ -64,7 +136,7 @@ const location = (value) => {
 };
 const hash = (value) => createHash('sha256').update(value).digest('hex');
 
-function summarize(report, exitCode) {
+function summarize(report, exitCode, cwd) {
   const counts = { expected: 0, unexpected: 0, flaky: 0, skipped: 0, passed: 0, failed: 0 };
   const tests = [];
   const seen = new Set();
@@ -95,7 +167,7 @@ function summarize(report, exitCode) {
           column: location(spec.column),
           outcome: test.status,
           attempts,
-          diagnostics: list(test.results).map(checkpointResult),
+          diagnostics: list(test.results).map((result) => checkpointResult(result, spec.file, cwd)),
         });
       }
     }
@@ -158,7 +230,7 @@ export async function runPublicBrowser({ command, args, cwd, env, output }) {
   } finally {
     await log.close();
   }
-  const summary = summarize(await readReport(reportFile), exitCode);
+  const summary = summarize(await readReport(reportFile), exitCode, cwd);
   const pending = output + '.pending';
   await writeFile(pending, JSON.stringify(summary, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
   try {
