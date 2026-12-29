@@ -182,6 +182,10 @@ test(
       INSERT INTO "Workspace" (id, name, slug, "updatedAt") VALUES ('restore-a', 'DevSync staging worker canary', 'restore-a', NOW()), ('restore-b', 'B', 'restore-b', NOW());
       INSERT INTO "WorkspaceMember" (id, "userId", "workspaceId", role) VALUES ('restore-owner-member', 'restore-user', 'restore-a', 'OWNER'), ('restore-outsider-member', 'restore-outsider', 'restore-b', 'OWNER');
       INSERT INTO "Document" (id, title, "authorId", "workspaceId", "updatedAt", "crdtRevision") VALUES ('restore-doc', 'Private restore title', 'restore-user', 'restore-a', NOW(), 7)`);
+      await source.query(`INSERT INTO "Board" (id, name, "workspaceId", "updatedAt") VALUES ('restore-board', 'Board before backup', 'restore-a', NOW());
+      INSERT INTO "Column" (id, name, position, "boardId") VALUES ('restore-column', 'In progress', 1, 'restore-board');
+      INSERT INTO "Task" (id, title, description, position, "columnId", "assigneeId", "updatedAt") VALUES ('restore-task', 'Task before backup', 'Synthetic task details', 2, 'restore-column', 'restore-user', NOW());
+      INSERT INTO "Snippet" (id, title, code, language, "authorId", "workspaceId", "updatedAt") VALUES ('restore-snippet', 'Snippet before backup', 'const fixture = 1;', 'javascript', 'restore-user', 'restore-a', NOW());`);
       const checkpoint = new Y.Doc();
       const paragraph = new Y.XmlElement('paragraph');
       const paragraphText = new Y.XmlText();
@@ -257,6 +261,16 @@ test(
       const rls = `SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') ORDER BY c.relname`;
       assert.deepEqual((await target.query(rls)).rows, (await source.query(rls)).rows);
       assert.deepEqual(await counts(target), originalCounts);
+      for (const query of [
+        `SELECT t.*, c."boardId", b."workspaceId" FROM "Task" t
+         JOIN "Column" c ON c.id = t."columnId" JOIN "Board" b ON b.id = c."boardId"
+         WHERE t.id = 'restore-task'`,
+        `SELECT * FROM "Snippet" WHERE id = 'restore-snippet'`,
+      ]) {
+        const expected = (await source.query(query)).rows;
+        assert.equal(expected.length, 1);
+        assert.deepEqual((await target.query(query)).rows, expected);
+      }
       const stored = await target.query(
         'SELECT update FROM "DocumentUpdate" WHERE "documentId" = $1',
         ['restore-doc'],
@@ -299,20 +313,26 @@ test(
         await runtimeDb.$disconnect();
       }
       await target.query(
-        'CREATE ROLE audit_restore_reader NOLOGIN NOSUPERUSER NOBYPASSRLS; GRANT USAGE ON SCHEMA public TO audit_restore_reader; GRANT SELECT ON "Document" TO audit_restore_reader',
+        'CREATE ROLE audit_restore_reader NOLOGIN NOSUPERUSER NOBYPASSRLS; GRANT USAGE ON SCHEMA public TO audit_restore_reader; GRANT SELECT ON "Document", "Task", "Column", "Board", "Snippet" TO audit_restore_reader',
       );
       await target.query('BEGIN; SET LOCAL ROLE audit_restore_reader');
+      const tenantCounts = `SELECT
+        (SELECT count(*)::int FROM "Document") AS documents,
+        (SELECT count(*)::int FROM "Task") AS tasks,
+        (SELECT count(*)::int FROM "Snippet") AS snippets`;
       try {
         await target.query("SELECT set_config('app.current_tenant_id', 'restore-a', true)");
-        assert.equal(
-          (await target.query('SELECT count(*)::int AS count FROM "Document"')).rows[0].count,
-          1,
-        );
+        assert.deepEqual((await target.query(tenantCounts)).rows[0], {
+          documents: 1,
+          tasks: 1,
+          snippets: 1,
+        });
         await target.query("SELECT set_config('app.current_tenant_id', 'restore-b', true)");
-        assert.equal(
-          (await target.query('SELECT count(*)::int AS count FROM "Document"')).rows[0].count,
-          0,
-        );
+        assert.deepEqual((await target.query(tenantCounts)).rows[0], {
+          documents: 0,
+          tasks: 0,
+          snippets: 0,
+        });
       } finally {
         await target.query('ROLLBACK');
       }
