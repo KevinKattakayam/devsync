@@ -11,6 +11,7 @@ import * as decoding from 'lib0/decoding';
 import * as Y from 'yjs';
 import { io } from 'socket.io-client';
 import { login } from './identities';
+import { observeRecoveryInput } from './recovery-input';
 
 const origin = 'http://127.0.0.1:5501',
   api = `${origin}/api/v1`;
@@ -41,20 +42,35 @@ async function editorText(page: Page) {
     return root.editor.getText(); // Cursor decorations contain names, not document text.
   });
 }
-async function append(page: Page, value: string) {
+async function append(page: Page, value: string, dispatch?: () => void) {
   await editor(page).click();
   await page.keyboard.press('Control+End');
+  dispatch?.();
   await page.keyboard.insertText(value);
 }
-async function indexedText(page: Page, name: string) {
-  const rows = await page.evaluate(
+async function indexedUpdates(page: Page, name: string) {
+  return page.evaluate(
     (name) =>
       new Promise<number[][]>((resolve, reject) => {
         const open = indexedDB.open(name);
-        open.onerror = () => reject(new Error('Fixture IndexedDB unavailable'));
+        let unopened = false;
+        open.onupgradeneeded = () => {
+          // A verification read must not create a database ahead of the editor's storage open.
+          unopened = true;
+          open.transaction?.abort();
+        };
+        open.onerror = () => {
+          if (unopened && open.error?.name === 'AbortError') resolve([]);
+          else reject(new Error('Fixture IndexedDB unavailable'));
+        };
         open.onsuccess = () => {
-          const db = open.result,
-            transaction = db.transaction('updates', 'readonly');
+          const db = open.result;
+          if (!db.objectStoreNames.contains('updates')) {
+            db.close();
+            reject(new Error('Fixture IndexedDB is missing the update store'));
+            return;
+          }
+          const transaction = db.transaction('updates', 'readonly');
           const updates = transaction.objectStore('updates').getAll();
           transaction.oncomplete = () => {
             db.close();
@@ -64,10 +80,14 @@ async function indexedText(page: Page, name: string) {
             db.close();
             reject(new Error('Fixture IndexedDB read failed'));
           };
+          transaction.onabort = transaction.onerror;
         };
       }),
     name,
   );
+}
+async function indexedText(page: Page, name: string) {
+  const rows = await indexedUpdates(page, name);
   const document = new Y.Doc();
   try {
     for (const row of rows) Y.applyUpdate(document, new Uint8Array(row));
@@ -76,6 +96,20 @@ async function indexedText(page: Page, name: string) {
     document.destroy();
   }
 }
+
+test('reading an unopened draft database leaves its schema initialization to the editor', async ({
+  page,
+}) => {
+  await page.goto('/login');
+  const name = 'devsync:recovery-absent-probe';
+  expect(await indexedText(page, name)).toBe('');
+  expect(
+    await page.evaluate(
+      async (key) => (await indexedDB.databases()).some(({ name }) => name === key),
+      name,
+    ),
+  ).toBe(false);
+});
 function snapshotText(record: { yjsState: { data: number[] } }) {
   const snapshot = new Y.Doc();
   try {
@@ -85,6 +119,74 @@ function snapshotText(record: { yjsState: { data: number[] } }) {
     snapshot.destroy();
   }
 }
+
+function reencodeDurable(state: { checkpoint: string | null; journal: { update: string }[] }) {
+  const doc = new Y.Doc();
+  try {
+    for (const bytes of [state.checkpoint, ...state.journal.map(({ update }) => update)]) {
+      if (bytes) Y.applyUpdate(doc, Buffer.from(bytes, 'base64'));
+    }
+    return Buffer.from(Y.encodeStateAsUpdate(doc)).toString('base64');
+  } finally {
+    doc.destroy();
+  }
+}
+
+test('completed keyboard dispatch can miss the editor after focus or editability changes', async ({
+  page,
+}, testInfo) => {
+  await page.setContent(
+    '<div role="textbox" aria-label="Document content" contenteditable="true"></div>' +
+      '<button>Move focus</button><input aria-label="Other input">',
+  );
+  const trace = await observeRecoveryInput(page);
+  let result;
+  try {
+    await append(page, '[A0]');
+    const field = editor(page);
+    await expect(field).toHaveText('[A0]');
+
+    await field.click();
+    await page.keyboard.press('Control+End');
+    await page.getByRole('button').focus();
+    // Chromium can retain the editing selection across button focus. Move it to a real input.
+    const other = page.getByRole('textbox', { name: 'Other input' });
+    await other.focus();
+    await page.keyboard.insertText('[A4]');
+    await expect(other).toHaveValue('[A4]');
+    await expect(field).toHaveText('[A0]');
+
+    await field.click();
+    await page.keyboard.press('Control+End');
+    await field.evaluate((element) => element.setAttribute('contenteditable', 'false'));
+    await page.keyboard.insertText('[READ_ONLY]');
+    await expect(field).toHaveText('[A0]');
+
+    result = await trace.evaluate((observer) => observer.finish());
+    expect(result.truncated).toBe(false);
+    expect(result.events).toEqual([expect.objectContaining({ input: '[A0]' })]);
+    expect(result.diagnostics).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: 'focusout', inEditor: true }),
+        expect.objectContaining({ kind: 'editor-state', editable: false }),
+        expect.objectContaining({ kind: 'input', inEditor: true, data: '[A0]' }),
+        expect.objectContaining({ kind: 'input', inEditor: false, data: '[A4]' }),
+      ]),
+    );
+    await testInfo.attach('input-boundary-control', {
+      body: JSON.stringify(result),
+      contentType: 'application/json',
+    });
+  } finally {
+    const capture = result ?? (await trace.evaluate((observer) => observer.finish()));
+    await trace.dispose();
+    await mkdir(output, { recursive: true });
+    await writeFile(
+      resolve(output, 'input-boundary-control.json'),
+      JSON.stringify({ browserVersion: page.context().browser()?.version(), ...capture }) + '\n',
+    );
+  }
+});
 
 test('actual browser replicas recover journal and snapshots across latency, offline reload, SIGKILL and revocation (fixture identities)', async ({
   browser,
@@ -102,10 +204,52 @@ test('actual browser replicas recover journal and snapshots across latency, offl
     clientFrames = [0, 0, 0],
     serverFrames = [0, 0, 0];
   const links = contexts.map(() => new Set<WebSocketRoute>());
+  // This route sees authentication frames too. Record only fixture Yjs sync payloads and statuses.
+  const trace: object[] = [];
+  const traceStart = performance.now();
+  let traceTruncated = false;
+  let connectionNumber = 0;
+  let traceBytes = 0;
+  const recordEvent = (event: object, bytes = 0) => {
+    if (trace.length >= 2048 || traceBytes + bytes > 1024 * 1024) {
+      traceTruncated = true;
+      return;
+    }
+    traceBytes += bytes;
+    trace.push({ elapsedMs: performance.now() - traceStart, time: Date.now(), ...event });
+  };
+  const recordFrame = (replica: number, connection: number, direction: string, message: Buffer) => {
+    try {
+      const decoder = decoding.createDecoder(message);
+      decoding.readVarString(decoder); // Skip the room address.
+      const type = decoding.readVarUint(decoder);
+      if (type === 0 || type === 4) {
+        const syncType = decoding.readVarUint(decoder);
+        if (syncType > 2) return;
+        const payload = decoding.readVarUint8Array(decoder);
+        recordEvent(
+          {
+            replica,
+            connection,
+            direction,
+            syncType,
+            payload: Buffer.from(payload).toString('base64'),
+          },
+          payload.byteLength,
+        );
+      } else if (type === 8) {
+        recordEvent({ replica, connection, direction, status: decoding.readVarInt(decoder) });
+      }
+    } catch {
+      recordEvent({ replica, connection, direction, undecodable: true });
+    }
+  };
   const report: Record<string, unknown> = {
     identity: 'seeded fixtures; not real Clerk',
     status: 'running',
     browserClients: 3,
+    browserVersion: browser.version(),
+    schedule: 'concurrent pairs; no scheduler seed',
   };
   let presence: ReturnType<typeof io> | undefined;
   try {
@@ -135,7 +279,9 @@ test('actual browser replicas recover journal and snapshots across latency, offl
           return;
         }
         const server = client.connectToServer();
+        const connection = ++connectionNumber;
         links[i].add(client);
+        recordEvent({ replica: i, connection, socket: 'opened' });
         let closed = false;
         let incoming = Promise.resolve(),
           outgoing = Promise.resolve();
@@ -145,7 +291,10 @@ test('actual browser replicas recover journal and snapshots across latency, offl
           outgoing = outgoing
             .then(() => latency)
             .then(() => {
-              if (!closed) server.send(message);
+              if (!closed) {
+                server.send(message);
+                if (typeof message !== 'string') recordFrame(i, connection, 'to-server', message);
+              }
             });
         });
         server.onMessage((message) => {
@@ -163,14 +312,17 @@ test('actual browser replicas recover journal and snapshots across latency, offl
                 else rejections[i]++;
               }
               client.send(message);
+              if (typeof message !== 'string') recordFrame(i, connection, 'to-browser', message);
             });
         });
         client.onClose((code, reason) => {
+          recordEvent({ replica: i, connection, socket: 'client-close', code });
           closed = true;
           links[i].delete(client);
           void server.close({ code, reason });
         });
         server.onClose((code, reason) => {
+          recordEvent({ replica: i, connection, socket: 'server-close', code });
           closed = true;
           links[i].delete(client);
           void client.close({ code, reason });
@@ -239,7 +391,39 @@ test('actual browser replicas recover journal and snapshots across latency, offl
     report.indexedDbReloadAndPartitionMerge = true;
 
     const markers = Array.from({ length: 35 }, (_, n) => [`[A${n}]`, `[B${n}]`]);
-    for (const pair of markers) await Promise.all(pair.map((value, i) => append(pages[i], value)));
+    const expectedCharacters = [...((await editorText(pages[0])) + markers.flat().join(''))]
+      .sort()
+      .join('');
+    const observers = await Promise.all([
+      observeRecoveryInput(pages[0]),
+      observeRecoveryInput(pages[1]),
+    ]);
+    try {
+      for (const pair of markers) {
+        await Promise.all(
+          pair.map(async (marker, replica) => {
+            recordEvent({ replica, marker, input: 'started' });
+            await append(pages[replica], marker, () => {
+              recordEvent({ replica, marker, input: 'dispatched' });
+            });
+            recordEvent({ replica, marker, input: 'completed' });
+          }),
+        );
+      }
+    } finally {
+      const localEdits = await Promise.all(
+        observers.map(async (observer) => {
+          try {
+            return await observer.evaluate((trace) => trace.finish());
+          } catch {
+            return { unavailable: true };
+          } finally {
+            await observer.dispose();
+          }
+        }),
+      );
+      await writeFile(resolve(output, 'local-edits.json'), JSON.stringify(localEdits) + '\n');
+    }
     const allMarkers = markers.flat();
     try {
       for (const page of pages) {
@@ -247,7 +431,7 @@ test('actual browser replicas recover journal and snapshots across latency, offl
           .poll(
             async () => {
               const value = await editorText(page);
-              return allMarkers.every((marker) => value.includes(marker));
+              return allMarkers.every((marker) => value.split(marker).length === 2);
             },
             { message: 'all repeated edits converge' },
           )
@@ -257,32 +441,52 @@ test('actual browser replicas recover journal and snapshots across latency, offl
       try {
         const texts = await Promise.all(pages.map(editorText));
         const persisted = await Promise.all(
-          pages.map(async (page) => {
+          pages.map(async (page, index) => {
             try {
-              const text = await indexedText(page, localName);
-              return {
-                available: true,
-                missingMarkers: allMarkers.filter((m) => !text.includes(m)),
-              };
+              const response = await contexts[index].request.get(`${api}/auth/me`, {
+                timeout: 5000,
+              });
+              if (!response.ok()) return { available: false, missingMarkers: allMarkers };
+              const principal: { id: string } = await response.json();
+              const key = `devsync:${principal.id}:document:${workspaceId}:${documentId}`;
+              const rows = await indexedUpdates(page, key);
+              const draft = new Y.Doc();
+              try {
+                for (const update of rows) Y.applyUpdate(draft, new Uint8Array(update));
+                const text = draft.getXmlFragment('default').toString();
+                return {
+                  available: rows.length > 0,
+                  stateVector: Array.from(Y.decodeStateVector(Y.encodeStateVector(draft))),
+                  updates: rows.map((update) => Buffer.from(update).toString('base64')),
+                  missingMarkers: allMarkers.filter((m) => !text.includes(m)),
+                };
+              } finally {
+                draft.destroy();
+              }
             } catch {
               return { available: false, missingMarkers: allMarkers };
             }
           }),
         );
-        let canonical = { available: false, missingMarkers: allMarkers };
+        let canonical: { available: boolean; missingMarkers: string[]; update?: string } = {
+          available: false,
+          missingMarkers: allMarkers,
+        };
         try {
           const response = await contexts[0].request.get(`${api}/documents/${documentId}`, {
             timeout: 5000,
           });
           if (response.ok()) {
-            const text = snapshotText(await response.json());
+            const snapshot: { yjsState: { data: number[] } } = await response.json();
+            const text = snapshotText(snapshot);
             canonical = {
               available: true,
+              update: Buffer.from(snapshot.yjsState.data).toString('base64'),
               missingMarkers: allMarkers.filter((m) => !text.includes(m)),
             };
           }
         } catch {
-          // Diagnostics are best-effort and deliberately contain marker presence only.
+          // The checkpoint can be unavailable to the authorized REST client.
         }
         const serverState = await control('state', { ...room, markers: allMarkers }).catch(
           () => null,
@@ -292,8 +496,11 @@ test('actual browser replicas recover journal and snapshots across latency, offl
           JSON.stringify({
             equal: new Set(texts).size === 1,
             replicas: texts.map((text) => ({
+              text,
               length: text.length,
+              expectedCharacterCounts: [...text].sort().join('') === expectedCharacters,
               missingMarkers: allMarkers.filter((marker) => !text.includes(marker)),
+              duplicatedMarkers: allMarkers.filter((marker) => text.split(marker).length > 2),
             })),
             indexedDbReplicas: persisted,
             canonicalSnapshot: canonical,
@@ -313,14 +520,18 @@ test('actual browser replicas recover journal and snapshots across latency, offl
     expect(afterRepeated.journalRows).toBeLessThan(64);
     await control('compact', room);
     expect((await control('state', room)).journalRows).toBe(0);
-    const checkpoint = await (
+    const checkpoint: { yjsState: { data: number[] } } = await (
       await contexts[0].request.get(`${api}/documents/${documentId}`)
     ).json();
     for (const marker of allMarkers) expect(snapshotText(checkpoint)).toContain(marker);
     await append(pages[0], 'ACKNOWLEDGED_BEFORE_SIGKILL ');
     await expect(saved(pages[0])).toBeVisible();
-    const beforeCrash = await control('state', room);
+    const beforeCrash = await control('state', { ...room, markers: allMarkers });
     expect(beforeCrash.journalRows).toBeGreaterThan(0);
+    await writeFile(
+      resolve(output, 'durable-before-crash.json'),
+      JSON.stringify(beforeCrash) + '\n',
+    );
     const staleSnapshot = await (
       await contexts[0].request.get(`${api}/documents/${documentId}`)
     ).json();
@@ -348,10 +559,23 @@ test('actual browser replicas recover journal and snapshots across latency, offl
     await expect.poll(() => editorText(freshPage)).toContain('ACKNOWLEDGED_BEFORE_SIGKILL');
     for (const marker of allMarkers)
       await expect.poll(() => editorText(freshPage)).toContain(marker);
+    const afterRestart = await control('state', { ...room, markers: allMarkers });
+    await writeFile(
+      resolve(output, 'durable-after-restart.json'),
+      JSON.stringify(afterRestart) + '\n',
+    );
+    const restoredText = await editorText(freshPage);
     await Promise.all(pages.map((page) => page.reload()));
-    for (const page of pages)
+    for (const page of pages) {
       await expect.poll(() => editorText(page)).toContain('ACKNOWLEDGED_BEFORE_SIGKILL');
+      await expect.poll(() => editorText(page)).toBe(restoredText);
+    }
     await expect(saved(pages[0])).toBeVisible();
+    await writeFile(
+      resolve(output, 'replicas-after-restart.json'),
+      JSON.stringify(await Promise.all([...pages, freshPage].map(editorText))) + '\n',
+    );
+    expect(reencodeDurable(afterRestart)).toEqual(reencodeDurable(beforeCrash));
     report.snapshotAndJournalSurviveSigkill = {
       generationBefore: generation,
       generationAfter: generation + 1,
@@ -438,6 +662,10 @@ test('actual browser replicas recover journal and snapshots across latency, offl
     report.nativeAcknowledgements = acknowledgements;
     report.nativeRejectedUpdates = rejections;
     report.protocolFrames = { client: clientFrames, server: serverFrames };
+    await writeFile(
+      resolve(output, 'operation-trace.json'),
+      JSON.stringify({ truncated: traceTruncated, events: trace }, null, 2) + '\n',
+    );
     await writeFile(resolve(output, 'RESULTS.json'), JSON.stringify(report, null, 2) + '\n');
     presence?.disconnect();
     await Promise.all(contexts.map((context) => context.close()));

@@ -294,6 +294,29 @@ it('cuts off a downgraded editor and requires a new read-only session', async ()
     });
   }
 });
+it('rejects an old editor frame after downgrade before the passive membership sweep', async () => {
+  const name = await room();
+  const node = await server({ sweepMs: 30000 });
+  const active = await client(node.url, name, 'b');
+  await until(() => !active.provider.hasUnsyncedChanges, 'initial sync acknowledgement');
+  const connection = [...node.runtime.connections][0];
+  await connection.waitForPendingMessages();
+  await admin.workspaceMember.update({
+    where: { userId_workspaceId: { userId: 'b', workspaceId: 'workspace' } },
+    data: { role: 'VIEWER' },
+  });
+  try {
+    await expect(
+      connection.callbacks.beforeHandleMessage(connection, new Uint8Array()),
+    ).rejects.toThrow('Access changed');
+    expect(await admin.documentUpdate.count({ where: { documentId: name.split(':')[2] } })).toBe(0);
+  } finally {
+    await admin.workspaceMember.update({
+      where: { userId_workspaceId: { userId: 'b', workspaceId: 'workspace' } },
+      data: { role: 'EDITOR' },
+    });
+  }
+});
 it('rejects forged document workspace prefixes and non-member rooms', async () => {
   const name = await room();
   const node = await server();

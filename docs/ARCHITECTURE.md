@@ -126,6 +126,12 @@ sequenceDiagram
 
 The WebSocket endpoint is `/yjs`; the room travels in Hocuspocus messages, not a documented `/yjs/<documentId>` HTTP path or plain y-websocket contract. Socket.io transports presence/task events, not document text. The client renews tokens periodically; the server updates both the live connection and copied hook context, without relaxing expiry or membership checks. A journal acknowledgment is stronger than an unsent/offline edit. There is no complete installable/offline PWA or guaranteed remote cancellation/cache wipe. Effective CRDT journal appends invalidate embedding hashes and queue the existing indexing outbox atomically under current writer policy. Duplicate state does not churn revisions/jobs, and compaction preserves a completed hash. Provider completion remains eventual; continuous edits can postpone indexing, and local tests do not establish live-provider freshness. Sources: [collaboration server](../backend/src/services/collaboration-server.ts), [journal](../backend/src/services/crdt-journal.ts), [browser replica](../frontend/src/lib/local-first-yjs.ts), [CRDT operations](CRDT_OPERATIONS.md).
 
+### Recovery verification
+
+The fixture independently records intended edits, trusted browser input, ProseMirror and Yjs effects, forwarded payloads, native statuses and the durable PostgreSQL state. Its operation audit matches item IDs and verifies effects through restart and replica convergence. The semantic regressions exercise interior insertions, deletion, duplicate and reordered delivery, and denied edits. Browser IndexedDB commits and server acknowledgments are separate observations.
+
+At revision `5aec0f7d48581b00b63dffb757e2c6370faa12f3`, one quiet and two bounded-load Codespace runs verified 210 of 210 intended edits through acknowledgment, durable recovery and convergence. The runs used disposable services and fixture identities. Historical A4 and B23 remain unresolved, and real-provider, physical-device and live staging acceptance remain external. [Evidence and benchmark scope](PUBLICATION_EVIDENCE.md)
+
 ## AI flow and disclosure
 
 ```mermaid

@@ -63,8 +63,11 @@ jobs:
           node --test tools/ci/tests/staging-safety.test.mjs
           node --test tools/ci/tests/staging-config.test.mjs
           node --test tools/ci/tests/release-source.test.mjs
+          node --test tools/ci/tests/verify-quality.test.mjs
           cd backend
           node --test testing/runtime-role-guard.test.mjs
+          node --test testing/staging-schema-check.test.mjs testing/staging-worker-check.test.mjs
+          node --import tsx --test testing/benchmark-collaboration.test.mjs
       - name: Frontend tests and coverage
         if: matrix.service == 'frontend'
         run: npm test

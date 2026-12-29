@@ -4,6 +4,7 @@ const targets = {
   automation: { E2E_AUTOMATION: '1' },
   grounded: { E2E_GROUNDED: '1' },
   core: {},
+  'collaboration-benchmark': { E2E_COLLABORATION_BENCHMARK: '1' },
   'decision-execution': { E2E_DECISION_EXECUTION: '1' },
   search: { E2E_SEARCH: '1' },
   'github-trail': { E2E_GITHUB_TRAIL: '1' },
@@ -11,7 +12,8 @@ const targets = {
   recovery: {
     E2E_RECOVERY: '1',
     // Keep the test's sanitized failure and state summaries inside the uploaded CI artifact.
-    E2E_RECOVERY_OUTPUT_DIR: 'test-results/recovery-evidence',
+    E2E_RECOVERY_OUTPUT_DIR:
+      process.env.E2E_RECOVERY_OUTPUT_DIR || 'test-results/recovery-evidence',
   },
   'ai-cost': { E2E_AI_COST: '1' },
   editor: { E2E_EDITOR: '1' },

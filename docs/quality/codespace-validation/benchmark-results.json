@@ -1,0 +1,135 @@
+{
+  "sha": "5aec0f7d48581b00b63dffb757e2c6370faa12f3",
+  "workingTreeModified": false,
+  "startedAt": "2026-12-29T02:57:40.819Z",
+  "finishedAt": "2026-12-29T02:59:50.025Z",
+  "environment": "loopback disposable PostgreSQL/Redis and fixture identities",
+  "hardware": {
+    "platform": "linux",
+    "arch": "x64",
+    "cpu": "AMD EPYC 7763 64-Core Processor",
+    "logicalCpus": 4
+  },
+  "browser": "159.0.8154.58",
+  "clients": 2,
+  "artificialLagPerDirectionMs": 0,
+  "operationTimeoutMs": 10000,
+  "pollingMs": 10,
+  "expectedRuns": 3,
+  "completedRuns": 3,
+  "status": "passed",
+  "missingMarkers": 0,
+  "duplicateMarkers": 0,
+  "rejectedFrames": 0,
+  "serverClosures": 0,
+  "summary": [
+    {
+      "mode": "alternating",
+      "attempted": 600,
+      "passed": 600,
+      "failed": 0,
+      "timings": {
+        "localMs": {
+          "samples": 600,
+          "p50": 50.218299000000115,
+          "p95": 102.4281009999977,
+          "p99": 249.56325500000094,
+          "max": 442.92142899999453
+        },
+        "visibleMs": {
+          "samples": 600,
+          "p50": 95.119660999997,
+          "p95": 161.12771200000134,
+          "p99": 358.572285000002,
+          "max": 544.8682919999992
+        },
+        "durableMs": {
+          "samples": 600,
+          "p50": 56.60550300000614,
+          "p95": 101.9660109999968,
+          "p99": 238.42522799999279,
+          "max": 372.8655290000024
+        },
+        "convergenceMs": {
+          "samples": 600,
+          "p50": 95.119660999997,
+          "p95": 161.12771200000134,
+          "p99": 358.572285000002,
+          "max": 544.8682919999992
+        }
+      }
+    },
+    {
+      "mode": "concurrent",
+      "attempted": 60,
+      "passed": 60,
+      "failed": 0,
+      "timings": {
+        "localMs": {
+          "samples": 60,
+          "p50": 77.49098000000231,
+          "p95": 150.6806030000007,
+          "p99": 176.86043700001028,
+          "max": 176.86043700001028
+        },
+        "visibleMs": {
+          "samples": 60,
+          "p50": 151.97010299999965,
+          "p95": 201.34619899999234,
+          "p99": 232.5676950000052,
+          "max": 232.5676950000052
+        },
+        "durableMs": {
+          "samples": 60,
+          "p50": 116.29419699999562,
+          "p95": 151.80032399999618,
+          "p99": 172.11671399999614,
+          "max": 172.11671399999614
+        },
+        "convergenceMs": {
+          "samples": 60,
+          "p50": 151.97010299999965,
+          "p95": 201.34619899999234,
+          "p99": 232.5676950000052,
+          "max": 232.5676950000052
+        }
+      }
+    },
+    {
+      "mode": "reconnect",
+      "attempted": 15,
+      "passed": 15,
+      "failed": 0,
+      "timings": {
+        "localMs": {
+          "samples": 15,
+          "p50": 40.5515779999987,
+          "p95": 88.20252600000822,
+          "p99": 88.20252600000822,
+          "max": 88.20252600000822
+        },
+        "visibleMs": {
+          "samples": 15,
+          "p50": 1079.043835000004,
+          "p95": 1101.9487200000003,
+          "p99": 1101.9487200000003,
+          "max": 1101.9487200000003
+        },
+        "durableMs": {
+          "samples": 15,
+          "p50": 1070.6561799999909,
+          "p95": 1088.1409330000024,
+          "p99": 1088.1409330000024,
+          "max": 1088.1409330000024
+        },
+        "convergenceMs": {
+          "samples": 15,
+          "p50": 1079.043835000004,
+          "p95": 1101.9487200000003,
+          "p99": 1101.9487200000003,
+          "max": 1101.9487200000003
+        }
+      }
+    }
+  ]
+}
