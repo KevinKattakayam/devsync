@@ -166,6 +166,9 @@ jobs:
             security/semgrep-redacted.json
           if-no-files-found: warn
   containers:
+    env:
+      DOCKER_BUILD_RECORD_UPLOAD: 'false'
+      DOCKER_BUILD_SUMMARY: 'false'
     needs: [quality, coverage, source-security, e2e, compose, hosting-config]
     permissions:
       contents: read

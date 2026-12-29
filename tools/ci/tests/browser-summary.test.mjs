@@ -176,3 +176,21 @@ test('workflow uploads only the fresh summary paths for browser and Compose jobs
   assert(!browser.includes('backend/test-results/'));
   assert(!browser.includes('backend/playwright-report/'));
 });
+
+test('container workflow suppresses implicit build records while retaining security checks', () => {
+  const workflow = readFileSync(
+    new URL('../../../.github/workflows/main.yml', import.meta.url),
+    'utf8',
+  );
+  const containers = workflow.split('\n  containers:')[1].split('\n  e2e:')[0];
+  assert.match(containers, /DOCKER_BUILD_RECORD_UPLOAD: 'false'/);
+  assert.match(containers, /DOCKER_BUILD_SUMMARY: 'false'/);
+  assert.equal((containers.match(/uses: docker\/build-push-action@/g) || []).length, 1);
+  assert.match(containers, /Trivy blocks High and Critical vulnerabilities/);
+  assert.match(containers, /--exit-code 1 --severity HIGH,CRITICAL/);
+  assert.match(containers, /--format cyclonedx/);
+  assert.match(containers, /actions\/attest-build-provenance@/);
+  assert.match(containers, /path: security\/trivy\.json/);
+  assert.match(containers, /path: security\/sbom\.cdx\.json/);
+  assert(!containers.includes('continue-on-error'));
+});
